@@ -389,7 +389,7 @@ Until it runs, the maps show *No station selected*.
 - [ ] Changing that mode in `admin/` changes the points and the box of `map-qrz.php?LU2MET`; the old `map-ssb-qrz.php?LU2MET` shows the same.
 - [ ] `map-github.php?LU2MET` opens as an image (SVG) with the same background, points and paths.
 - [ ] Cron ran and added a `CALL: sync complete` line per station to `data/sync.log`.
-- [ ] With the ranking on, `ranking.php?mode=cw` lists the stations with CW entities, the band menu changes the table, and a callsign opens `map-cw.html?CALL`; a station left out in `admin/` disappears from it. With the ranking off it returns 404. A callsign's *List* link opens `dxcc-list.php?station=CALL` with its entities newest first; it returns 404 for stations left out and while the ranking is off.
+- [ ] With the ranking on, `ranking.php?mode=cw` lists the stations with CW entities, the band menu changes the table, and a callsign opens `map-cw.html?CALL`; a station left out in `admin/` disappears from it. With the ranking off it returns 404. A callsign's *List* link opens `dxcc-list.php?station=CALL` with its entities newest first; on a later visit, entities added since *Mark as seen* are highlighted until it is pressed again; it returns 404 for stations left out and while the ranking is off.
 
 ## Troubleshooting
 

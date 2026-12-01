@@ -32,6 +32,10 @@ const LIST_TEXTS = [
         'map' => 'DXCC map',
         'unknown' => 'Unknown station.',
         'switch' => 'Ver en español',
+        'new_one' => '%d new entity since your last visit',
+        'new_many' => '%d new entities since your last visit',
+        'new_badge' => 'NEW',
+        'mark_seen' => 'Mark as seen',
     ],
     'es' => [
         'title' => '%s · entidades DXCC confirmadas',
@@ -49,6 +53,10 @@ const LIST_TEXTS = [
         'map' => 'Mapa DXCC',
         'unknown' => 'Estación desconocida.',
         'switch' => 'View in English',
+        'new_one' => '%d entidad nueva desde tu última visita',
+        'new_many' => '%d entidades nuevas desde tu última visita',
+        'new_badge' => 'NUEVA',
+        'mark_seen' => 'Marcar como vistas',
     ],
 ];
 
@@ -120,6 +128,15 @@ a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 .lang-switch { position: absolute; top: 12px; right: 12px; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--button); font-size: 12px; font-weight: bold; }
 .lang-switch:hover { background: var(--button-hover); text-decoration: none; }
+/* Entities that were not in the list at this browser's last "mark as seen" (localStorage). */
+:root { --new-bg: #fff4c2; --new-badge: #8a6d00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --new-bg: #3a3415; --new-badge: #f0c94a; } }
+:root[data-theme="dark"] { --new-bg: #3a3415; --new-badge: #f0c94a; }
+tr.new td { background: var(--new-bg); }
+.new-badge { margin-left: 6px; color: var(--new-badge); font-size: 11px; font-weight: bold; }
+.new-bar { margin: 8px 0; padding: 4px 8px; background: var(--new-bg); max-width: 744px; }
+.new-bar a { font-weight: bold; margin-right: 12px; }
+.new-bar button { font: inherit; font-size: 12px; padding: 1px 8px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -127,12 +144,13 @@ a:hover { text-decoration: underline; }
 <h1><?= esc($title) ?></h1>
 <p class="subtitle"><?= esc($text['subtitle']) ?></p>
 <p class="links"><strong><?= esc(sprintf($text['count'], count($rows))) ?></strong> · <a href="<?= esc($rankingUrl) ?>"><?= esc($text['ranking']) ?></a><a href="<?= esc($mapUrl) ?>" target="_blank" rel="noopener"><?= esc($text['map']) ?></a></p>
+<p class="new-bar" id="new-bar" hidden><a href="#" id="new-jump"></a><button type="button" id="mark-seen"><?= esc($text['mark_seen']) ?></button></p>
 <div class="table-wrap">
 <table>
     <tr><th class="position"><?= esc($text['position']) ?></th><th><?= esc($text['date']) ?></th><th><?= esc($text['entity']) ?></th><th><?= esc($text['callsign']) ?></th><th><?= esc($text['band']) ?></th><th><?= esc($text['mode']) ?></th></tr>
 <?php foreach ($rows as $index => $row): ?>
 <?php $entity = $names[(string)$row['code']] ?? null; ?>
-    <tr><td class="position"><?= count($rows) - $index ?></td><td><?= esc($formatDate($row['date'])) ?></td><td class="entity"><?= esc(trim(($entity['flag'] ?? '') . ' ' . ($entity['name'] ?? ('DXCC ' . $row['code'])))) ?><?= isset($deleted[$row['code']]) ? ' *' : '' ?></td><td><a href="https://www.qrz.com/db/<?= str_replace('%2F', '/', rawurlencode($row['call'])) ?>" target="_blank" rel="noopener"><?= esc($row['call']) ?></a></td><td><?= esc(strtolower($row['band'])) ?></td><td><?= esc($row['mode']) ?></td></tr>
+    <tr data-code="<?= $row['code'] ?>"><td class="position"><?= count($rows) - $index ?></td><td><?= esc($formatDate($row['date'])) ?></td><td class="entity"><?= esc(trim(($entity['flag'] ?? '') . ' ' . ($entity['name'] ?? ('DXCC ' . $row['code'])))) ?><?= isset($deleted[$row['code']]) ? ' *' : '' ?></td><td><a href="https://www.qrz.com/db/<?= str_replace('%2F', '/', rawurlencode($row['call'])) ?>" target="_blank" rel="noopener"><?= esc($row['call']) ?></a></td><td><?= esc(strtolower($row['band'])) ?></td><td><?= esc($row['mode']) ?></td></tr>
 <?php endforeach; ?>
 </table>
 </div>
@@ -140,5 +158,49 @@ a:hover { text-decoration: underline; }
 <p class="note"><?= esc($text['deleted_note']) ?></p>
 <?php endif; ?>
 <p class="note"><?= esc($text['source']) ?></p>
+<script>
+// Highlights entities this browser has not marked as seen. The first visit only
+// records the current list; "Mark as seen" saves the current list again.
+(function () {
+    var text = <?= json_encode(['one' => $text['new_one'], 'many' => $text['new_many'], 'badge' => $text['new_badge']], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+    var key = 'qsomap-dxcc-seen-' + <?= json_encode($call, JSON_HEX_TAG) ?>;
+    var rows = Array.prototype.slice.call(document.querySelectorAll('tr[data-code]'));
+    var codes = rows.map(function (row) { return row.getAttribute('data-code'); });
+    var save = function () { try { localStorage.setItem(key, JSON.stringify(codes)); } catch (e) {} };
+    var seen = null;
+    try { seen = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+    if (!Array.isArray(seen)) { save(); return; }
+    var known = {};
+    seen.forEach(function (code) { known[String(code)] = true; });
+    var fresh = rows.filter(function (row) { return !known[row.getAttribute('data-code')]; });
+    if (fresh.length === 0) { save(); return; }
+    fresh.forEach(function (row) {
+        row.className = 'new';
+        var badge = document.createElement('span');
+        badge.className = 'new-badge';
+        badge.textContent = text.badge;
+        row.querySelector('td.entity').appendChild(badge);
+    });
+    var bar = document.getElementById('new-bar');
+    var jump = document.getElementById('new-jump');
+    var next = 0;
+    jump.textContent = (fresh.length === 1 ? text.one : text.many).replace('%d', fresh.length) + ' ↓';
+    jump.addEventListener('click', function (event) {
+        event.preventDefault();
+        fresh[next].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        next = (next + 1) % fresh.length;
+    });
+    document.getElementById('mark-seen').addEventListener('click', function () {
+        save();
+        fresh.forEach(function (row) {
+            row.className = '';
+            var badge = row.querySelector('.new-badge');
+            if (badge) badge.parentNode.removeChild(badge);
+        });
+        bar.hidden = true;
+    });
+    bar.hidden = false;
+})();
+</script>
 </body>
 </html>
