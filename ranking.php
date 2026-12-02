@@ -14,7 +14,7 @@
  * next to the total and explained in a footnote. Each callsign opens that
  * station's DXCC map, preferring the table's mode (any mode for the
  * all-modes table), and its list link opens dxcc-list.php (the first QSO
- * confirmed with each entity, any mode). The mode and band menus only offer
+ * confirmed with each entity) with the table's mode and band. The mode and band menus only offer
  * what the stations have confirmed. The page needs no JavaScript: the menus
  * submit themselves when scripts run and have a button otherwise. The
  * manager turns the ranking on in admin/; while it is off this answers 404.
@@ -66,7 +66,6 @@ const RANKING_TEXTS = [
         'credit' => 'Desarrollado por %s para la comunidad de radioaficionados.',
     ],
 ];
-const MODE_ALIASES = ['ssb' => 'phone', 'ft' => 'ft8'];
 const REPOSITORY_URL = 'https://github.com/tomduca/qsomap';
 
 header('Content-Type: text/html; charset=utf-8');
@@ -202,7 +201,7 @@ a:hover { text-decoration: underline; }
 <table>
     <tr><th class="position"><?= esc($text['position']) ?></th><th><?= esc($text['callsign']) ?></th><th class="entities"><?= esc($text['entities']) ?></th><th></th></tr>
 <?php foreach ($rows as $row): ?>
-    <tr><td class="position"><?= $row['position'] ?></td><td><a href="<?= esc(MAP_VIEWS['dxcc']['page'] . '?' . $row['call'] . '&pref=' . $mapPref) ?>" target="_blank" rel="noopener"><?= esc($row['call']) ?></a></td><td class="entities"><?= $row['current'] ?><?= $row['deleted'] > 0 ? ' (+' . $row['deleted'] . '*)' : '' ?></td><td class="list"><a href="<?= esc('dxcc-list.php?' . http_build_query(array_filter(['station' => $row['call'], 'lang' => $lang, 'theme' => $theme]))) ?>" title="<?= esc(sprintf($text['list_title'], $row['call'])) ?>"><?= esc($text['list']) ?></a></td></tr>
+    <tr><td class="position"><?= $row['position'] ?></td><td><a href="<?= esc(MAP_VIEWS['dxcc']['page'] . '?' . $row['call'] . '&pref=' . $mapPref) ?>" target="_blank" rel="noopener"><?= esc($row['call']) ?></a></td><td class="entities"><?= $row['current'] ?><?= $row['deleted'] > 0 ? ' (+' . $row['deleted'] . '*)' : '' ?></td><td class="list"><a href="<?= esc('dxcc-list.php?' . http_build_query(array_filter(['station' => $row['call'], 'mode' => $tableMode === RANKING_MIXED ? '' : $tableMode, 'band' => $band === 'all' ? '' : $band, 'lang' => $lang, 'theme' => $theme]))) ?>" title="<?= esc(sprintf($text['list_title'], $row['call'])) ?>"><?= esc($text['list']) ?></a></td></tr>
 <?php endforeach; ?>
 </table>
 <?php endif; ?>

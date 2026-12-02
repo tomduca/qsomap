@@ -2,15 +2,20 @@
 /**
  * One station's confirmed DXCC entities, newest first: for each entity the
  * earliest QSO confirmed in LoTW in any mode (date, time, worked callsign,
- * band, mode). The ranking links here from each callsign's list link.
+ * band, mode). The ranking links here from each callsign's list link, with
+ * the mode and band of its table.
  *
  *   dxcc-list.php?LU2MET           (also ?station=LU2MET; previous callsigns work too)
+ *   &mode=cw                       one mode: phone, cw, rtty or ft8 (default: any mode)
+ *   &band=20M                      one band (default: all of them)
  *   &lang=es                       Spanish or English (default: set in admin/)
  *   &theme=light|dark              fixed colors (default: the device's light or dark theme)
  *
  * Public like the ranking: it answers 404 while the ranking is off, and for
  * stations out of it (opted out) or without confirmations. The data comes
- * from dxcc_counts.json ('firsts'), so the page does not read the log.
+ * from dxcc_counts.json ('firsts') and, with a mode or band, from
+ * dxcc_firsts.json, so the page does not read the log. The "new since your
+ * last visit" highlight only works in the default view (any mode, all bands).
  */
 
 require __DIR__ . '/scripts/ranking_data.php';
@@ -19,7 +24,15 @@ const LIST_TEXTS = [
     'en' => [
         'title' => '%s · confirmed DXCC entities',
         'subtitle' => 'First QSO confirmed in LoTW with each entity, any mode, newest first.',
+        'subtitle_filtered' => 'First QSO confirmed in LoTW with each entity in %s, newest first.',
+        'any_mode' => 'any mode',
+        'on_band' => '%s on %s',
+        'all_modes' => 'All modes',
+        'all_bands' => 'All bands',
+        'show' => 'Show',
+        'empty' => 'No confirmed entities.',
         'count' => '%d entities',
+        'count_one' => '%d entity',
         'position' => '#',
         'date' => 'QSO date',
         'entity' => 'DXCC entity',
@@ -40,7 +53,15 @@ const LIST_TEXTS = [
     'es' => [
         'title' => '%s · entidades DXCC confirmadas',
         'subtitle' => 'Primer QSO confirmado en LoTW con cada entidad, en cualquier modo, de la más reciente a la más antigua.',
+        'subtitle_filtered' => 'Primer QSO confirmado en LoTW con cada entidad en %s, de la más reciente a la más antigua.',
+        'any_mode' => 'cualquier modo',
+        'on_band' => '%s en %s',
+        'all_modes' => 'Todos los modos',
+        'all_bands' => 'Todas las bandas',
+        'show' => 'Mostrar',
+        'empty' => 'No hay entidades confirmadas.',
         'count' => '%d entidades',
+        'count_one' => '%d entidad',
         'position' => '#',
         'date' => 'Fecha QSO',
         'entity' => 'Entidad DXCC',
@@ -80,10 +101,27 @@ if ($counts === null || empty($counts['firsts'])) {
     exit;
 }
 
+// Filters, as in the ranking: 'all' or one mode, 'all' or one band. The menus
+// offer what this station has confirmed; a value from the URL is kept.
+$modeOptions = array_values(array_filter(array_keys(RANKING_MODES), fn(string $option): bool => array_sum($counts['modes'][$option]['all'] ?? []) > 0));
+$mode = strtolower((string)($_GET['mode'] ?? 'all'));
+$mode = MODE_ALIASES[$mode] ?? $mode;
+if (isset(RANKING_MODES[$mode])) {
+    $modeOptions = array_values(array_intersect(array_keys(RANKING_MODES), array_merge($modeOptions, [$mode])));
+} else {
+    $mode = 'all';
+}
+$countsMode = $mode === 'all' ? RANKING_MIXED : $mode;
+$band = strtoupper(trim((string)($_GET['band'] ?? '')));
+if (!preg_match('/^(\d+(\.\d+)?(M|CM|MM)|SUBMM)$/', $band)) $band = 'all';
+$bands = rankingBands([$call => $counts['modes']], [$countsMode]);
+if ($band !== 'all' && !in_array($band, $bands, true)) $bands[] = $band;
+$filtered = $mode !== 'all' || $band !== 'all';
+
 $names = dxccNames();
 $deleted = array_flip(DELETED_DXCC);
 $rows = [];
-foreach ($counts['firsts'] as $code => $first) {
+foreach (($filtered ? stationDxccFirsts($call, $countsMode, $band) : $counts['firsts']) ?? [] as $code => $first) {
     $rows[] = $first + ['code' => (int)$code];
 }
 usort($rows, fn($a, $b) => [$b['date'] . $b['time'], $a['code']] <=> [$a['date'] . $a['time'], $b['code']]);
@@ -93,9 +131,15 @@ foreach ($rows as $row) $hasDeleted = $hasDeleted || isset($deleted[$row['code']
 $theme = in_array($_GET['theme'] ?? '', ['light', 'dark'], true) ? $_GET['theme'] : '';
 $otherLang = $lang === 'es' ? 'en' : 'es';
 $query = fn(array $extra): string => http_build_query(array_filter(['station' => $call] + $extra + ['lang' => $lang, 'theme' => $theme]));
-$switchUrl = 'dxcc-list.php?' . $query(['lang' => $otherLang]);
-$rankingUrl = 'ranking.php?' . http_build_query(array_filter(['lang' => $lang, 'theme' => $theme]));
-$mapUrl = MAP_VIEWS['dxcc']['page'] . '?' . $call . '&pref=' . RANKING_MIXED_PREF;
+$filters = ['mode' => $mode === 'all' ? '' : $mode, 'band' => $band === 'all' ? '' : $band];
+$switchUrl = 'dxcc-list.php?' . $query($filters + ['lang' => $otherLang]);
+$rankingUrl = 'ranking.php?' . http_build_query(array_filter($filters + ['lang' => $lang, 'theme' => $theme]));
+$mapUrl = MAP_VIEWS['dxcc']['page'] . '?' . $call . '&pref=' . ($mode === 'all' ? RANKING_MIXED_PREF : RANKING_MODES[$mode]['view']);
+$modeName = fn(string $mode): string => $mode === 'all' ? $text['all_modes'] : RANKING_MODES[$mode][$lang];
+$bandName = fn(string $band): string => $band === 'all' ? $text['all_bands'] : strtolower($band);
+$scope = $mode === 'all' ? $text['any_mode'] : RANKING_MODES[$mode][$lang];
+if ($band !== 'all') $scope = sprintf($text['on_band'], $scope, strtolower($band));
+$subtitle = $filtered ? sprintf($text['subtitle_filtered'], $scope) : $text['subtitle'];
 $formatDate = fn(string $date): string => substr($date, 0, 4) . '-' . substr($date, 4, 2) . '-' . substr($date, 6, 2);
 $title = sprintf($text['title'], $call);
 ?>
@@ -118,6 +162,9 @@ p { margin: 4px 0; }
 .subtitle, .note { color: var(--muted); font-size: 12px; }
 .links { margin: 8px 0; }
 .links a { margin-right: 12px; }
+form { margin: 8px 0 0; }
+label { display: inline-block; margin: 0 12px 4px 0; }
+select, button { font: inherit; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; max-width: 760px; }
 th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
@@ -142,9 +189,38 @@ tr.new td { background: var(--new-bg); }
 <body>
 <a class="lang-switch" href="<?= esc($switchUrl) ?>" title="<?= esc($text['switch']) ?>" lang="<?= $otherLang ?>"><?= strtoupper($otherLang) ?></a>
 <h1><?= esc($title) ?></h1>
-<p class="subtitle"><?= esc($text['subtitle']) ?></p>
-<p class="links"><strong><?= esc(sprintf($text['count'], count($rows))) ?></strong> · <a href="<?= esc($rankingUrl) ?>"><?= esc($text['ranking']) ?></a><a href="<?= esc($mapUrl) ?>" target="_blank" rel="noopener"><?= esc($text['map']) ?></a></p>
+<p class="subtitle"><?= esc($subtitle) ?></p>
+<form method="get">
+    <input type="hidden" name="station" value="<?= esc($call) ?>">
+    <input type="hidden" name="lang" value="<?= esc($lang) ?>">
+<?php if ($theme !== ''): ?>
+    <input type="hidden" name="theme" value="<?= $theme ?>">
+<?php endif; ?>
+    <label><?= esc($text['mode']) ?>
+        <select name="mode" onchange="this.form.submit()">
+            <option value="all"><?= esc($modeName('all')) ?></option>
+<?php foreach ($modeOptions as $option): ?>
+            <option value="<?= $option ?>"<?= $option === $mode ? ' selected' : '' ?>><?= esc($modeName($option)) ?></option>
+<?php endforeach; ?>
+        </select>
+    </label>
+    <label><?= esc($text['band']) ?>
+        <select name="band" onchange="this.form.submit()">
+            <option value="all"><?= esc($bandName('all')) ?></option>
+<?php foreach ($bands as $option): ?>
+            <option value="<?= esc($option) ?>"<?= $option === $band ? ' selected' : '' ?>><?= esc($bandName($option)) ?></option>
+<?php endforeach; ?>
+        </select>
+    </label>
+    <noscript><button><?= esc($text['show']) ?></button></noscript>
+</form>
+<p class="links"><strong><?= esc(sprintf($text[count($rows) === 1 ? 'count_one' : 'count'], count($rows))) ?></strong> · <a href="<?= esc($rankingUrl) ?>"><?= esc($text['ranking']) ?></a><a href="<?= esc($mapUrl) ?>" target="_blank" rel="noopener"><?= esc($text['map']) ?></a></p>
+<?php if (!$rows): ?>
+<p class="note"><?= esc($text['empty']) ?></p>
+<?php else: ?>
+<?php if (!$filtered): ?>
 <p class="new-bar" id="new-bar" hidden><a href="#" id="new-jump"></a><button type="button" id="mark-seen"><?= esc($text['mark_seen']) ?></button></p>
+<?php endif; ?>
 <div class="table-wrap">
 <table>
     <tr><th class="position"><?= esc($text['position']) ?></th><th><?= esc($text['date']) ?></th><th><?= esc($text['entity']) ?></th><th><?= esc($text['callsign']) ?></th><th><?= esc($text['band']) ?></th><th><?= esc($text['mode']) ?></th></tr>
@@ -154,10 +230,12 @@ tr.new td { background: var(--new-bg); }
 <?php endforeach; ?>
 </table>
 </div>
+<?php endif; ?>
 <?php if ($hasDeleted): ?>
 <p class="note"><?= esc($text['deleted_note']) ?></p>
 <?php endif; ?>
 <p class="note"><?= esc($text['source']) ?></p>
+<?php if (!$filtered && $rows): ?>
 <script>
 // Highlights entities this browser has not marked as seen. The first visit only
 // records the current list; "Mark as seen" saves the current list again.
@@ -202,5 +280,6 @@ tr.new td { background: var(--new-bg); }
     bar.hidden = false;
 })();
 </script>
+<?php endif; ?>
 </body>
 </html>
