@@ -37,6 +37,9 @@ const RANKING_MODES = [
 const RANKING_MIXED = 'mixed';
 const RANKING_MIXED_PREF = 'any';
 
+/** Other names accepted for a mode in ?mode= (the map views' names). */
+const MODE_ALIASES = ['ssb' => 'phone', 'ft' => 'ft8'];
+
 /**
  * Deleted DXCC entities (ADIF specification, DXCC_Entity_Code enumeration,
  * column "Deleted"). They are confirmed and shown, but do not count for the
@@ -60,7 +63,7 @@ const BAND_ORDER = [
  * older format are recounted from the confirmations the next time the
  * ranking is shown, so no station has to sync again.
  */
-const COUNTS_VERSION = 3;
+const COUNTS_VERSION = 4;
 
 /** Fields kept from each LoTW confirmation: enough to count entities by mode and band. */
 const CONFIRMED_FIELDS = ['CALL', 'QSO_DATE', 'TIME_ON', 'BAND', 'MODE', 'SUBMODE', 'DXCC', 'QSL_RCVD'];
@@ -117,9 +120,9 @@ function storeLotwConfirmations(array $confirmations, bool $partial = false): in
 }
 
 /**
- * Recount the current station's dxcc_counts.json from its stored
- * confirmations; with $onlyIfMore, keep the current file if it has more
- * entities. Returns the number of confirmations.
+ * Recount the current station's dxcc_counts.json (and dxcc_firsts.json)
+ * from its stored confirmations; with $onlyIfMore, keep the current files if
+ * they have more entities. Returns the number of confirmations.
  */
 function writeDxccCounts(bool $onlyIfMore = false): int {
     $total = 0;
@@ -131,8 +134,35 @@ function writeDxccCounts(bool $onlyIfMore = false): int {
     })());
     $file = stationData('dxcc_counts.json');
     $entities = fn(?array $data) => (int)($data['modes'][RANKING_MIXED]['all'][0] ?? 0);
-    if (!$onlyIfMore || $entities($counts) >= $entities(readJson($file))) writeJson($file, $counts);
+    if (!$onlyIfMore || $entities($counts) >= $entities(readJson($file))) writeDxccFiles(dirname($file), $counts);
     return $total;
+}
+
+/**
+ * Write what dxccCounts() returned: the first QSO per mode and band
+ * ('filtered') goes to dxcc_firsts.json, read only by dxcc-list.php, so the
+ * ranking keeps reading the small dxcc_counts.json of every station.
+ * Returns the counts without 'filtered'.
+ */
+function writeDxccFiles(string $dir, array $counts): array {
+    writeJson("$dir/dxcc_firsts.json", ['version' => $counts['version'], 'generated' => $counts['generated'], 'modes' => $counts['filtered']], false);
+    unset($counts['filtered']);
+    writeJson("$dir/dxcc_counts.json", $counts);
+    return $counts;
+}
+
+/**
+ * First confirmed QSO with each entity in one ranking mode (or RANKING_MIXED)
+ * and band ('all' or e.g. '20M') of a station in the ranking: code => {date,
+ * time, call, band, mode}. Null if the station has no such data yet.
+ */
+function stationDxccFirsts(string $call, string $mode, string $band): ?array {
+    $counts = stationDxccCounts($call);
+    if ($counts === null) return null;
+    if ($mode === RANKING_MIXED && $band === 'all') return $counts['firsts'] ?? null;
+    $firsts = readJson(QSOMAP_STATIONS . "/$call/data/dxcc_firsts.json");
+    if ($firsts === null) return null;
+    return $firsts['modes'][$mode][$band] ?? [];
 }
 
 /**
@@ -140,33 +170,47 @@ function writeDxccCounts(bool $onlyIfMore = false): int {
  * [current, deleted] counts, plus RANKING_MIXED for any mode. Code 0 (no
  * entity, e.g. /MM) is ignored. 'firsts' keeps, per entity code, the
  * confirmed QSO with the earliest date and time in any mode
- * ({date YYYYMMDD, time HHMM, call, band, mode}) for dxcc-list.php.
+ * ({date YYYYMMDD, time HHMM, call, band, mode}) for dxcc-list.php, and
+ * 'filtered' the same per mode and band (mode => band => code => QSO) except
+ * RANKING_MIXED/'all', which is 'firsts'; writeDxccFiles() stores it apart.
  */
 function dxccCounts(iterable $confirmed): array {
     $deleted = array_flip(DELETED_DXCC);
     $sets = [];
-    $firsts = [];
+    $firsts = []; // mode => band => code => first QSO
     foreach ($confirmed as $qso) {
         $code = (int)($qso['DXCC'] ?? 0);
         if ($code <= 0) continue;
-        $date = preg_replace('/\D/', '', (string)($qso['QSO_DATE'] ?? ''));
-        $time = substr(preg_replace('/\D/', '', (string)($qso['TIME_ON'] ?? '')) . '0000', 0, 4);
-        if (strlen($date) === 8 && (!isset($firsts[$code]) || $date . $time < $firsts[$code]['date'] . $firsts[$code]['time'])) {
-            $submode = strtoupper(trim((string)($qso['SUBMODE'] ?? '')));
-            $firsts[$code] = [
-                'date' => $date,
-                'time' => $time,
-                'call' => strtoupper(trim((string)($qso['CALL'] ?? ''))),
-                'band' => strtoupper(trim((string)($qso['BAND'] ?? ''))),
-                'mode' => $submode !== '' ? $submode : strtoupper(trim((string)($qso['MODE'] ?? ''))),
-            ];
-        }
         $mode = rankingMode($qso);
         $kind = isset($deleted[$code]) ? 1 : 0;
         $band = strtoupper(trim((string)($qso['BAND'] ?? '')));
+        $keys = [];
         foreach ($band !== '' ? ['all', $band] : ['all'] as $key) {
             $sets[RANKING_MIXED][$key][$kind][$code] = true;
-            if ($mode !== null) $sets[$mode][$key][$kind][$code] = true;
+            $keys[] = [RANKING_MIXED, $key];
+            if ($mode !== null) {
+                $sets[$mode][$key][$kind][$code] = true;
+                $keys[] = [$mode, $key];
+            }
+        }
+        $date = preg_replace('/\D/', '', (string)($qso['QSO_DATE'] ?? ''));
+        if (strlen($date) !== 8) continue;
+        $time = substr(preg_replace('/\D/', '', (string)($qso['TIME_ON'] ?? '')) . '0000', 0, 4);
+        $first = null;
+        foreach ($keys as [$setMode, $key]) {
+            $kept = $firsts[$setMode][$key][$code] ?? null;
+            if ($kept !== null && $kept['date'] . $kept['time'] <= $date . $time) continue;
+            if ($first === null) {
+                $submode = strtoupper(trim((string)($qso['SUBMODE'] ?? '')));
+                $first = [
+                    'date' => $date,
+                    'time' => $time,
+                    'call' => strtoupper(trim((string)($qso['CALL'] ?? ''))),
+                    'band' => $band,
+                    'mode' => $submode !== '' ? $submode : strtoupper(trim((string)($qso['MODE'] ?? ''))),
+                ];
+            }
+            $firsts[$setMode][$key][$code] = $first;
         }
     }
     $counts = [];
@@ -175,7 +219,9 @@ function dxccCounts(iterable $confirmed): array {
             $counts[$mode][$band] = [count($kinds[0] ?? []), count($kinds[1] ?? [])];
         }
     }
-    return ['version' => COUNTS_VERSION, 'generated' => date('Y-m-d H:i:s'), 'modes' => $counts, 'firsts' => $firsts];
+    $mixed = $firsts[RANKING_MIXED]['all'] ?? [];
+    unset($firsts[RANKING_MIXED]['all']);
+    return ['version' => COUNTS_VERSION, 'generated' => date('Y-m-d H:i:s'), 'modes' => $counts, 'firsts' => $mixed, 'filtered' => $firsts];
 }
 
 /**
@@ -209,8 +255,7 @@ function stationDxccCounts(string $call): ?array {
     $counts = readJson($file);
     if ($counts !== null && ($counts['version'] ?? 1) < COUNTS_VERSION) {
         if (yearFiles(CONFIRMED_FILES, dirname($file))) {
-            $counts = dxccCounts(storedQsos(CONFIRMED_FILES, dirname($file)));
-            writeJson($file, $counts);
+            $counts = writeDxccFiles(dirname($file), dxccCounts(storedQsos(CONFIRMED_FILES, dirname($file))));
         }
     }
     return $counts;
