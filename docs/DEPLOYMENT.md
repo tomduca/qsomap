@@ -385,7 +385,7 @@ Until it runs, the maps show *No station selected*.
 - [ ] `admin/` asks for a user and password, and shows no *Storage* warning (see [Protecting stored passwords](#protecting-stored-passwords)).
 - [ ] With `key_file` set, the stations' `config.json` show `enc:v1:` instead of passwords, and you have a copy of the key file.
 - [ ] `map-ssb.html?LU2MET`, `map-cw.html`, `map-rtty.html`, `map-ft.html`, `map-qsl.html` and `map-dxcc.html` (each with `?LU2MET`) show markers, the box shows `LU2MET SSB` (and so on), and the mode links keep the callsign.
-- [ ] *Map: Azimuthal* in the navigation box opens the same view with `&proj=az`: a circle centred on the QTH with the same number of points in the box; the mode links keep `proj=az`, and *Classic* goes back to the Leaflet map.
+- [ ] *Map: Azimuthal* in the navigation box opens the same view with `&proj=az`: a circle centred on the QTH with the same number of points in the box; the wheel or a pinch zooms it, clicking a point opens its popup, the mode links keep `proj=az`, and *Classic* goes back to the Leaflet map.
 - [ ] `map-qrz.php?LU2MET` shows the background, points and paths, and its box names the station's static map mode.
 - [ ] Changing that mode in `admin/` changes the points and the box of `map-qrz.php?LU2MET`; the old `map-ssb-qrz.php?LU2MET` shows the same.
 - [ ] `map-github.php?LU2MET` opens as an image (SVG) with the same background, points and paths.
