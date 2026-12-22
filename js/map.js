@@ -14,6 +14,9 @@
  * scripts/build_cache.php. Big logs come grouped by grid square ("groups"
  * instead of "qsos"): the map then shows one point per square, sized by its
  * QSOs, and says so in the status bar.
+ * With ?proj=az every view is drawn instead as an azimuthal equidistant map
+ * centred on the QTH (js/azimuthal.js, loaded only then); the navigation box
+ * switches between both.
  */
 (() => {
     // Pages and their modes, in the order of the navigation links. A QSO
@@ -40,6 +43,15 @@
         .find(([name, value]) => value === '' && /^(?=.*\d)(?=.*[a-z])[a-z0-9]{3,10}$/i.test(name))?.[0].toUpperCase() || '';
     const stationQuery = stationCall ? '?' + stationCall : '';
     let stationName = stationCall;
+    // ?proj=az shows the azimuthal map (js/azimuthal.js) instead of Leaflet.
+    const azimuthal = new URLSearchParams(location.search).get('proj') === 'az';
+    const azimuthalScripts = [
+        'https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js',
+        'https://cdn.jsdelivr.net/npm/d3-geo@3.1.1/dist/d3-geo.min.js',
+        'https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js',
+        'js/azimuthal.js?v=1'
+    ];
+    const landUrl = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-50m.json';
 
     function escapeHtml(value) {
         return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -219,41 +231,58 @@
         return [shown, inPreferred];
     }
 
+    /**
+     * Mode the DXCC view starts with: ?pref=, else the last one picked in this
+     * browser, else any. Caches built before 2.7.0 have no QSO per mode: then
+     * always any, and no selector until the next rebuild.
+     */
+    function entityPreference(entities) {
+        if (!entities.some(entity => entity.by_mode)) return null;
+        const fromUrl = new URLSearchParams(location.search).get('pref');
+        return [fromUrl, storage('qsomap-dxcc-pref')].find(value => entityModes[value]) || 'any';
+    }
+
+    /** Status line of the DXCC view, with the selector when preference is not null. */
+    function setEntityStatus(shown, inPreferred, preference, clickNote, onPick) {
+        const mode = preference || 'any';
+        const count = shown + (shown === 1 ? ' confirmed DXCC entity' : ' confirmed DXCC entities');
+        setStatus(mode === 'any' ? count : count + ': ' + inPreferred + ' in ' + entityModes[mode]
+            + ', ' + (shown - inPreferred) + ' only in other modes', false,
+            mode === 'any' ? clickNote
+                : 'Hollow points have no confirmed ' + entityModes[mode] + ' QSO and show the first one in any mode.');
+        if (preference === null) return;
+        const picker = document.createElement('div');
+        picker.className = 'mode-picker';
+        picker.innerHTML = '<span>First QSO in</span>' + Object.entries(entityModes).map(([key, name]) =>
+            '<button type="button" data-pref="' + key + '"' + (key === preference ? ' aria-pressed="true"' : '') + '>'
+            + escapeHtml(name) + '</button>').join('');
+        picker.addEventListener('click', event => {
+            const button = event.target.closest('button');
+            if (!button || button.dataset.pref === preference) return;
+            const picked = button.dataset.pref;
+            storage('qsomap-dxcc-pref', picked === 'any' ? null : picked);
+            const url = new URL(location.href);
+            if (picked === 'any') url.searchParams.delete('pref');
+            else url.searchParams.set('pref', picked);
+            history.replaceState(null, '', url.toString().replace(/=(?=&|$)/g, ''));
+            onPick(picked);
+        });
+        status.appendChild(picker);
+    }
+
     /** Draw the DXCC view with a mode selector in the status box; redraws when it changes. */
     function showEntities(map, entities, qthPosition, oms) {
-        const fromUrl = new URLSearchParams(location.search).get('pref');
-        // Caches built before 2.7.0 have no QSO per mode: no selector until the next rebuild.
-        const hasModes = entities.some(entity => entity.by_mode);
-        let preference = hasModes ? [fromUrl, storage('qsomap-dxcc-pref')].find(value => entityModes[value]) || 'any' : 'any';
+        let preference = entityPreference(entities);
         const layer = L.layerGroup().addTo(map);
         const draw = () => {
             layer.clearLayers();
             oms.clearMarkers();
             map.closePopup();
-            const [shown, inPreferred] = drawEntities(layer, entities, qthPosition, oms, preference);
-            const count = shown + (shown === 1 ? ' confirmed DXCC entity' : ' confirmed DXCC entities');
-            setStatus(preference === 'any' ? count : count + ': ' + inPreferred + ' in ' + entityModes[preference]
-                + ', ' + (shown - inPreferred) + ' only in other modes', false,
-                preference === 'any' ? 'Click an entity for its first confirmed QSO.'
-                    : 'Hollow points have no confirmed ' + entityModes[preference] + ' QSO and show the first one in any mode.');
-            if (!hasModes) return;
-            const picker = document.createElement('div');
-            picker.className = 'mode-picker';
-            picker.innerHTML = '<span>First QSO in</span>' + Object.entries(entityModes).map(([key, name]) =>
-                '<button type="button" data-pref="' + key + '"' + (key === preference ? ' aria-pressed="true"' : '') + '>'
-                + escapeHtml(name) + '</button>').join('');
-            picker.addEventListener('click', event => {
-                const button = event.target.closest('button');
-                if (!button || button.dataset.pref === preference) return;
-                preference = button.dataset.pref;
-                storage('qsomap-dxcc-pref', preference === 'any' ? null : preference);
-                const url = new URL(location.href);
-                if (preference === 'any') url.searchParams.delete('pref');
-                else url.searchParams.set('pref', preference);
-                history.replaceState(null, '', url.toString().replace(/=(?=&|$)/g, ''));
+            const [shown, inPreferred] = drawEntities(layer, entities, qthPosition, oms, preference || 'any');
+            setEntityStatus(shown, inPreferred, preference, 'Click an entity for its first confirmed QSO.', picked => {
+                preference = picked;
                 draw();
             });
-            status.appendChild(picker);
         };
         draw();
     }
@@ -277,11 +306,8 @@
         return html;
     }
 
-    /**
-     * Draw a grouped cache: one point and path per grid square, in the color
-     * of its band with most QSOs. Returns [squares, QSOs] shown.
-     */
-    function drawSquares(map, groups, qthPosition) {
+    /** Grid squares of a grouped cache with QSOs in this view, by grid. */
+    function squaresOf(groups) {
         const squares = new Map();
         groups.forEach(group => {
             const count = view === 'qsl' ? group.q : (group.class === view ? group.n : 0);
@@ -295,17 +321,35 @@
             (view === 'qsl' ? group.qsl_calls : group.calls).forEach(call => square.calls.add(call));
             group.dxcc.forEach(code => square.dxcc.add(code));
         });
+        return squares;
+    }
+
+    /** Band of a square with most QSOs. */
+    function squareBand(square) {
+        return [...square.bands.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    }
+
+    /** Radius of a square's point, growing with its QSOs. */
+    function squareRadius(square) {
+        return Math.min(9, 3 + Math.log10(square.total) * 2);
+    }
+
+    /**
+     * Draw a grouped cache: one point and path per grid square, in the color
+     * of its band with most QSOs. Returns [squares, QSOs] shown.
+     */
+    function drawSquares(map, groups, qthPosition) {
+        const squares = squaresOf(groups);
         // Canvas instead of SVG: thousands of paths stay smooth.
         const renderer = L.canvas({ padding: 0.5 });
         let total = 0;
         squares.forEach(square => {
             total += square.total;
-            const band = [...square.bands.entries()].sort((a, b) => b[1] - a[1])[0][0];
-            const color = bandColor(band);
+            const color = bandColor(squareBand(square));
             const position = [square.position[0], shortestLongitude(square.position[1], qthPosition[1])];
             L.polyline(greatCirclePoints(qthPosition, position, 32), { renderer, color, weight: 1, opacity: 0.35, interactive: false }).addTo(map);
             L.circleMarker(position, {
-                renderer, radius: Math.min(9, 3 + Math.log10(square.total) * 2), color: '#ffffff', weight: 1, fillColor: color, fillOpacity: 0.92
+                renderer, radius: squareRadius(square), color: '#ffffff', weight: 1, fillColor: color, fillOpacity: 0.92
             }).bindPopup(popupForSquare(square)).addTo(map);
         });
         return [squares.size, total];
@@ -470,13 +514,126 @@
         document.body.classList.add('has-update-banner');
     }
 
+    /** "Map: Classic · Azimuthal" links of the navigation box; they keep the rest of the query. */
+    function projectionLinks() {
+        const link = (toAzimuthal, name) => {
+            const url = new URL(location.href);
+            if (toAzimuthal) url.searchParams.set('proj', 'az');
+            else url.searchParams.delete('proj');
+            // A bare callsign (?LU2MET) must not become ?LU2MET=.
+            const href = url.pathname.split('/').pop() + url.search.replace(/=(?=&|$)/g, '');
+            return '<a href="' + escapeHtml(href) + '"' + (toAzimuthal === azimuthal ? ' aria-current="page"' : '') + '>' + name + '</a>';
+        };
+        return '<span class="map-projection">Map: ' + link(false, 'Classic') + link(true, 'Azimuthal') + '</span>';
+    }
+
+    /** Load scripts one after the other (each may need the previous one). */
+    async function loadScripts(urls) {
+        for (const url of urls) {
+            await new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = url;
+                script.onload = resolve;
+                script.onerror = () => reject(new Error('Could not load the azimuthal map'));
+                document.head.appendChild(script);
+            });
+        }
+    }
+
+    /**
+     * Azimuthal view (?proj=az): the same QSOs, entities or squares as the
+     * Leaflet map, drawn by js/azimuthal.js as marks around the QTH. A picture
+     * for now: no zoom and no popups.
+     */
+    async function showAzimuthal(cache, station, qthPosition, dxccUpdates) {
+        setStatus('Loading the azimuthal map...');
+        document.body.classList.add('azimuthal-view');
+        const [land] = await Promise.all([
+            fetch(landUrl).then(response => {
+                if (!response.ok) throw new Error('Could not load the world map');
+                return response.json();
+            }),
+            loadScripts(azimuthalScripts),
+            dxccUpdates
+        ]);
+        const map = QsoAzimuthal.create(document.getElementById('map'), {
+            qth: qthPosition,
+            label: String(station.callsign || stationName),
+            land
+        });
+        const note = 'Azimuthal equidistant map centred on the QTH: straight lines from the centre are short-path headings, and distances are true.';
+
+        if (view === 'dxcc') {
+            if (!Array.isArray(cache.entities)) throw new Error('No DXCC data yet: it appears after the next sync of this station');
+            let preference = entityPreference(cache.entities);
+            const draw = () => {
+                const color = '#d7263d';
+                const marks = [];
+                let inPreferred = 0;
+                cache.entities.forEach(entity => {
+                    const point = Array.isArray(entity.pos) ? entity.pos : gridCentre(entity.first && entity.first.grid);
+                    if (!point) return;
+                    const { inMode } = entityQso(entity, preference || 'any');
+                    if (inMode) inPreferred += 1;
+                    marks.push({
+                        position: point, color, casing: true, lineWidth: 1.5, lineOpacity: 0.9,
+                        radius: inMode ? 5 : 4, hollow: !inMode, dashed: !inMode, data: entity
+                    });
+                });
+                map.draw(marks);
+                setEntityStatus(marks.length, inPreferred, preference, note, picked => {
+                    preference = picked;
+                    draw();
+                });
+            };
+            draw();
+            return;
+        }
+
+        if (cache.groups) {
+            const squares = squaresOf(cache.groups);
+            const marks = [...squares.values()].map(square => ({
+                position: square.position, color: bandColor(squareBand(square)), radius: squareRadius(square),
+                lineOpacity: 0.35, data: square
+            }));
+            map.draw(marks);
+            const total = [...squares.values()].reduce((sum, square) => sum + square.total, 0);
+            setStatus(squares.size + ' grid squares, ' + total + ' QSOs', false,
+                'This log is too big to show each QSO, so they are grouped by grid square. ' + note);
+            return;
+        }
+
+        const groups = qsoGroups(cache.qsos);
+        map.draw([...groups.values()].map(group => ({
+            position: group.position, color: bandColor(group.band), radius: 3, lineOpacity: 0.65, data: group
+        })));
+        const totalQsos = [...groups.values()].reduce((total, group) => total + group.items.length, 0);
+        setStatus(groups.size + ' locations, ' + totalQsos + ' QSOs', false, note);
+    }
+
+    /** One group per callsign + grid + band of the QSOs in this view; its popup lists every QSO. */
+    function qsoGroups(qsos) {
+        const groups = new Map();
+        (qsos || []).filter(qso => qso.grid && isIncluded(qso)).forEach(qso => {
+            const position = gridCentre(qso.grid);
+            if (!position) return;
+            const band = String(qso.band || '').toUpperCase();
+            const key = String(qso.call || '') + '-' + String(qso.grid).toUpperCase() + '-' + band;
+            if (!groups.has(key)) groups.set(key, { call: qso.call, grid: qso.grid, band, position, items: [] });
+            groups.get(key).items.push(qso);
+        });
+        return groups;
+    }
+
     async function start() {
         setStatus('Loading QSOs...');
         keepPopupsInsideMap();
         const dxccUpdates = loadDxccUpdates();
+        const viewQuery = stationQuery + (azimuthal ? (stationQuery ? '&' : '?') + 'proj=az' : '');
         document.querySelector('.map-nav').innerHTML = Object.values(views)
-            .map(item => '<a href="' + item.page + stationQuery + '"' + (item === views[view] ? ' aria-current="page"' : '') + '>'
+            .map(item => '<a href="' + item.page + viewQuery + '"' + (item === views[view] ? ' aria-current="page"' : '') + '>'
                 + escapeHtml(item.name) + '</a>').join('')
+            + projectionLinks()
             + '<a class="map-credit" href="' + repositoryUrl + '" target="_blank" rel="noopener">QSO Map on GitHub</a>';
         const response = await fetch('cache.php' + (stationQuery || '?') + '&v=' + Date.now());
         if (response.status === 404) throw new Error(stationCall ? 'Unknown station ' + stationCall + ', or its map is not ready yet' : 'No station selected');
@@ -488,6 +645,11 @@
         if (!qthPosition) throw new Error('Invalid QTH grid: set map.my_grid and rebuild the cache');
         stationName = String(station.callsign || stationName);
         document.title = (stationName + ' ' + views[view].name).trim() + ' | QSO Map';
+
+        if (azimuthal) {
+            await showAzimuthal(cache, station, qthPosition, dxccUpdates);
+            return;
+        }
 
         // Zooming out stops when the whole world (pole to pole, ±85° in Web
         // Mercator) fits the height of the window; the map does not scroll
@@ -530,15 +692,7 @@
         }
 
         // One marker per callsign + grid + band; its popup lists every QSO.
-        const groups = new Map();
-        (cache.qsos || []).filter(qso => qso.grid && isIncluded(qso)).forEach(qso => {
-            const position = gridCentre(qso.grid);
-            if (!position) return;
-            const band = String(qso.band || '').toUpperCase();
-            const key = String(qso.call || '') + '-' + String(qso.grid).toUpperCase() + '-' + band;
-            if (!groups.has(key)) groups.set(key, { call: qso.call, grid: qso.grid, band, position, items: [] });
-            groups.get(key).items.push(qso);
-        });
+        const groups = qsoGroups(cache.qsos);
 
         await dxccUpdates;
         groups.forEach(group => {
