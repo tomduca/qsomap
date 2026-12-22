@@ -15,8 +15,8 @@
  * instead of "qsos"): the map then shows one point per square, sized by its
  * QSOs, and says so in the status bar.
  * With ?proj=az every view is drawn instead as an azimuthal equidistant map
- * centred on the QTH (js/azimuthal.js, loaded only then); the navigation box
- * switches between both.
+ * centred on the QTH (js/azimuthal.js, loaded only then), with zoom and the
+ * same popups; the navigation box switches between both.
  */
 (() => {
     // Pages and their modes, in the order of the navigation links. A QSO
@@ -46,10 +46,9 @@
     // ?proj=az shows the azimuthal map (js/azimuthal.js) instead of Leaflet.
     const azimuthal = new URLSearchParams(location.search).get('proj') === 'az';
     const azimuthalScripts = [
-        'https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js',
-        'https://cdn.jsdelivr.net/npm/d3-geo@3.1.1/dist/d3-geo.min.js',
+        'https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js',
         'https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js',
-        'js/azimuthal.js?v=1'
+        'js/azimuthal.js?v=2'
     ];
     const landUrl = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-50m.json';
 
@@ -542,8 +541,8 @@
 
     /**
      * Azimuthal view (?proj=az): the same QSOs, entities or squares as the
-     * Leaflet map, drawn by js/azimuthal.js as marks around the QTH. A picture
-     * for now: no zoom and no popups.
+     * Leaflet map, drawn by js/azimuthal.js as marks around the QTH, with the
+     * same popups.
      */
     async function showAzimuthal(cache, station, qthPosition, dxccUpdates) {
         setStatus('Loading the azimuthal map...');
@@ -559,9 +558,10 @@
         const map = QsoAzimuthal.create(document.getElementById('map'), {
             qth: qthPosition,
             label: String(station.callsign || stationName),
-            land
+            land,
+            onPopup: fadeBoxesUnder
         });
-        const note = 'Azimuthal equidistant map centred on the QTH: straight lines from the centre are short-path headings, and distances are true.';
+        const note = 'Lines from the QTH are short-path headings. Scroll or pinch to zoom.';
 
         if (view === 'dxcc') {
             if (!Array.isArray(cache.entities)) throw new Error('No DXCC data yet: it appears after the next sync of this station');
@@ -577,11 +577,12 @@
                     if (inMode) inPreferred += 1;
                     marks.push({
                         position: point, color, casing: true, lineWidth: 1.5, lineOpacity: 0.9,
-                        radius: inMode ? 5 : 4, hollow: !inMode, dashed: !inMode, data: entity
+                        radius: inMode ? 5 : 4, hollow: !inMode, dashed: !inMode,
+                        popup: () => popupForEntity(entity, preference || 'any')
                     });
                 });
                 map.draw(marks);
-                setEntityStatus(marks.length, inPreferred, preference, note, picked => {
+                setEntityStatus(marks.length, inPreferred, preference, 'Click an entity for its first confirmed QSO. ' + note, picked => {
                     preference = picked;
                     draw();
                 });
@@ -594,21 +595,22 @@
             const squares = squaresOf(cache.groups);
             const marks = [...squares.values()].map(square => ({
                 position: square.position, color: bandColor(squareBand(square)), radius: squareRadius(square),
-                lineOpacity: 0.35, data: square
+                lineOpacity: 0.35, popup: () => popupForSquare(square)
             }));
             map.draw(marks);
             const total = [...squares.values()].reduce((sum, square) => sum + square.total, 0);
             setStatus(squares.size + ' grid squares, ' + total + ' QSOs', false,
-                'This log is too big to show each QSO, so they are grouped by grid square. ' + note);
+                'Big log, grouped by grid square: click one for its QSOs. ' + note);
             return;
         }
 
         const groups = qsoGroups(cache.qsos);
         map.draw([...groups.values()].map(group => ({
-            position: group.position, color: bandColor(group.band), radius: 3, lineOpacity: 0.65, data: group
+            position: group.position, color: bandColor(group.band), radius: 3, lineOpacity: 0.65,
+            popup: () => popupFor(group)
         })));
         const totalQsos = [...groups.values()].reduce((total, group) => total + group.items.length, 0);
-        setStatus(groups.size + ' locations, ' + totalQsos + ' QSOs', false, note);
+        setStatus(groups.size + ' locations, ' + totalQsos + ' QSOs', false, 'Click a point for its QSOs. ' + note);
     }
 
     /** One group per callsign + grid + band of the QSOs in this view; its popup lists every QSO. */

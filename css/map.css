@@ -217,6 +217,8 @@ body {
     position: relative;
     overflow: hidden;
     background: #dfe7ea;
+    /* Gestures on the map (popups included) zoom the map, never the page. */
+    touch-action: none;
 }
 
 .azimuthal-canvas {
@@ -232,4 +234,62 @@ body {
     .azimuthal-view .map-status {
         left: 8px;
     }
+}
+
+.azimuthal-canvas {
+    cursor: grab;
+}
+
+.azimuthal-canvas:active {
+    cursor: grabbing;
+}
+
+.azimuthal-canvas.over-point {
+    cursor: pointer;
+}
+
+/* Leaflet's popup CSS needs .leaflet-container: this layer gives it without its grey background. */
+.azimuthal-popups {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: none;
+    pointer-events: none;
+}
+
+.azimuthal-popup {
+    margin: 0;
+    pointer-events: auto;
+}
+
+.azimuthal-popup .leaflet-popup-content {
+    max-width: 300px;
+}
+
+.azimuthal-popup .leaflet-popup-content-wrapper {
+    touch-action: pan-y;
+}
+
+.azimuthal-popup.popup-below {
+    margin-top: 0;
+}
+
+.azimuthal-popup-item + .azimuthal-popup-item {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #d9e0e2;
+}
+
+.azimuthal-zoom {
+    position: absolute;
+    z-index: 900;
+    right: 10px;
+    bottom: 14px;
+}
+
+.azimuthal-zoom a {
+    font: bold 18px/26px "Lucida Console", Monaco, monospace;
+    color: #18343a;
+    text-decoration: none;
+    text-align: center;
 }

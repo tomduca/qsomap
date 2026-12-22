@@ -13,7 +13,7 @@ The current version is a rewrite: the viewer, Maidenhead conversions, great-circ
 | [Leaflet](https://leafletjs.com/) 1.9.4 | Interactive maps | BSD-2-Clause |
 | [Leaflet Providers](https://github.com/leaflet-extras/leaflet-providers) | Esri base layer | BSD-2-Clause |
 | [OverlappingMarkerSpiderfier-Leaflet](https://github.com/jawj/OverlappingMarkerSpiderfier-Leaflet) | Separating overlapping markers | MIT |
-| [d3-geo](https://github.com/d3/d3-geo) and [d3-array](https://github.com/d3/d3-array) | Azimuthal equidistant projection of the azimuthal view | ISC |
+| [D3](https://d3js.org/) 7 (d3-geo, d3-zoom, d3-delaunay) | Projection, zoom and point lookup of the azimuthal view | ISC |
 | [TopoJSON Client](https://github.com/topojson/topojson-client) | Reading the land shapes of the azimuthal view | ISC |
 
 ## Maps and services
