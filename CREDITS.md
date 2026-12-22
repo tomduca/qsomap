@@ -13,10 +13,13 @@ The current version is a rewrite: the viewer, Maidenhead conversions, great-circ
 | [Leaflet](https://leafletjs.com/) 1.9.4 | Interactive maps | BSD-2-Clause |
 | [Leaflet Providers](https://github.com/leaflet-extras/leaflet-providers) | Esri base layer | BSD-2-Clause |
 | [OverlappingMarkerSpiderfier-Leaflet](https://github.com/jawj/OverlappingMarkerSpiderfier-Leaflet) | Separating overlapping markers | MIT |
+| [d3-geo](https://github.com/d3/d3-geo) and [d3-array](https://github.com/d3/d3-array) | Azimuthal equidistant projection of the azimuthal view | ISC |
+| [TopoJSON Client](https://github.com/topojson/topojson-client) | Reading the land shapes of the azimuthal view | ISC |
 
 ## Maps and services
 
 - **Esri NatGeo World Map**: base layer of the interactive maps. Leaflet displays the attribution required by Esri; it must be kept.
+- **[World Atlas TopoJSON](https://github.com/topojson/world-atlas)** (`land-50m.json`, ISC), made from [Natural Earth](https://www.naturalearthdata.com/) 1:50m data (public domain): land of the azimuthal view.
 - **[Clublog](https://clublog.org/)** and **[LoTW](https://lotw.arrl.org/)** (ARRL): QSO sources.
 - **[HamQTH](https://www.hamqth.com/)** and **[Spothole](https://spothole.app/)**: lookups for missing grids.
 - **[AD1C country files](https://www.country-files.com/)** (`cty.csv`): monthly refresh of the DXCC entity list.

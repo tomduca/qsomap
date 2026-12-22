@@ -200,3 +200,36 @@ body {
     background: #087f8c;
     color: #ffffff;
 }
+
+.map-nav .map-projection {
+    display: block;
+    margin-top: 4px;
+    color: #5b6b70;
+    font-size: 13px;
+}
+
+.map-nav .map-projection a {
+    margin-right: 0;
+    margin-left: 8px;
+}
+
+#map.azimuthal {
+    position: relative;
+    overflow: hidden;
+    background: #dfe7ea;
+}
+
+.azimuthal-canvas {
+    display: block;
+}
+
+/* No zoom buttons on the azimuthal map: the status box keeps to the left edge. */
+.azimuthal-view .map-status {
+    left: 14px;
+}
+
+@media (max-width: 600px) {
+    .azimuthal-view .map-status {
+        left: 8px;
+    }
+}
