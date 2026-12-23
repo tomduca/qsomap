@@ -229,6 +229,8 @@ From `cty.csv` it also keeps each entity's position (latitude and longitude) in 
 
 If a download fails, the log shows `DXCC list update failed, keeping the current one`, the sync continues, and the update is retried the next day. To force an update, delete `data/dxcc_last_update.txt` or open `scripts/update_dxcc.php?token=YOUR_TOKEN`.
 
+Every night the sync also runs `scripts/update_most_wanted.php`, which downloads Club Log's [DXCC Most Wanted](https://clublog.org/mostwanted.php) list (no account needed) to `data/most_wanted.json`. `dxcc-list.php` uses it for its panel of entities not confirmed yet, most wanted first; until the file exists the panel is not shown. If the download fails, the log shows `Most Wanted update failed, keeping the current one` and the previous file stays. To get it right away, open `scripts/update_most_wanted.php?token=YOUR_TOKEN`.
+
 ### Grid check
 
 A wrong grid puts a contact in the wrong place, e.g. `AA00` (the default value of some logging programs) for a US station, or an operator's home grid logged while operating abroad. On every run, `build_cache.php` checks each grid, logged or looked up, against the QSO's DXCC entity in `data/vuccgrids.json`:
@@ -390,7 +392,7 @@ Until it runs, the maps show *No station selected*.
 - [ ] Changing that mode in `admin/` changes the points and the box of `map-qrz.php?LU2MET`; the old `map-ssb-qrz.php?LU2MET` shows the same.
 - [ ] `map-github.php?LU2MET` opens as an image (SVG) with the same background, points and paths.
 - [ ] Cron ran and added a `CALL: sync complete` line per station to `data/sync.log`.
-- [ ] With the ranking on, `ranking.php?mode=cw` lists the stations with CW entities, the band menu changes the table, and a callsign opens `map-cw.html?CALL`; a station left out in `admin/` disappears from it. With the ranking off it returns 404. A callsign's *List* link opens `dxcc-list.php?station=CALL` with its entities newest first (with `&mode=` and `&band=` of the table when it has them; the list's menus change them); on a later visit, entities added since *Mark as seen* are highlighted until it is pressed again; it returns 404 for stations left out and while the ranking is off.
+- [ ] With the ranking on, `ranking.php?mode=cw` lists the stations with CW entities, the band menu changes the table, and a callsign opens `map-cw.html?CALL`; a station left out in `admin/` disappears from it. With the ranking off it returns 404. A callsign's *List* link opens `dxcc-list.php?station=CALL` with its entities newest first (with `&mode=` and `&band=` of the table when it has them; the list's menus change them); on a later visit, entities added since *Mark as seen* are highlighted until it is pressed again; once `data/most_wanted.json` exists, the collapsed *Needed* panel opens to the entities not confirmed in the chosen mode and band, most wanted first, and stays open on the next visit; it returns 404 for stations left out and while the ranking is off.
 
 ## Troubleshooting
 

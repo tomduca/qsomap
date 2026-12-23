@@ -16,6 +16,9 @@
  * from dxcc_counts.json ('firsts') and, with a mode or band, from
  * dxcc_firsts.json, so the page does not read the log. The "new since your
  * last visit" highlight only works in the default view (any mode, all bands).
+ * A side panel, collapsed by default, lists the current entities not
+ * confirmed in the chosen mode and band, in the order of Club Log's DXCC
+ * Most Wanted list (data/most_wanted.json, see scripts/update_most_wanted.php).
  */
 
 require __DIR__ . '/scripts/ranking_data.php';
@@ -49,6 +52,10 @@ const LIST_TEXTS = [
         'new_many' => '%d new entities since your last visit',
         'new_badge' => 'NEW',
         'mark_seen' => 'Mark as seen',
+        'pending' => '%d needed',
+        'pending_tag' => 'Most Wanted',
+        'pending_note' => 'Current entities not confirmed in %s, in the order of the %s list.',
+        'pending_none' => 'Every current entity is confirmed.',
     ],
     'es' => [
         'title' => '%s · entidades DXCC confirmadas',
@@ -78,6 +85,11 @@ const LIST_TEXTS = [
         'new_many' => '%d entidades nuevas desde tu última visita',
         'new_badge' => 'NUEVA',
         'mark_seen' => 'Marcar como vistas',
+        'pending' => 'Faltan %d',
+        'pending_one' => 'Falta %d',
+        'pending_tag' => 'Most Wanted',
+        'pending_note' => 'Entidades vigentes sin confirmar en %s, en el orden de la lista %s.',
+        'pending_none' => 'Todas las entidades vigentes están confirmadas.',
     ],
 ];
 
@@ -127,6 +139,21 @@ foreach (($filtered ? stationDxccFirsts($call, $countsMode, $band) : $counts['fi
 usort($rows, fn($a, $b) => [$b['date'] . $b['time'], $a['code']] <=> [$a['date'] . $a['time'], $b['code']]);
 $hasDeleted = false;
 foreach ($rows as $row) $hasDeleted = $hasDeleted || isset($deleted[$row['code']]);
+
+// Current entities not confirmed in this view, most wanted first. Without the
+// Club Log list (first night, or its download never worked) there is no panel.
+$mostWanted = readJson(QSOMAP_DATA . '/most_wanted.json')['codes'] ?? [];
+$confirmedCodes = array_flip(array_column($rows, 'code'));
+$pending = [];
+foreach ($mostWanted as $index => $code) {
+    $code = (int)$code;
+    if (!isset($confirmedCodes[$code]) && !isset($deleted[$code])) $pending[] = ['rank' => $index + 1, 'code' => $code];
+}
+$extraNames = $mostWanted ? (readJson(QSOMAP_DATA . '/dxcc.json') ?? []) : [];
+$entityName = function (int $code) use ($names, $extraNames): string {
+    $entity = $names[(string)$code] ?? null;
+    return trim(($entity['flag'] ?? '') . ' ' . ($entity['name'] ?? $extraNames[(string)$code] ?? ('DXCC ' . $code)));
+};
 
 $theme = in_array($_GET['theme'] ?? '', ['light', 'dark'], true) ? $_GET['theme'] : '';
 $otherLang = $lang === 'es' ? 'en' : 'es';
@@ -184,6 +211,19 @@ tr.new td { background: var(--new-bg); }
 .new-bar { margin: 8px 0; padding: 4px 8px; background: var(--new-bg); max-width: 744px; }
 .new-bar a { font-weight: bold; margin-right: 12px; }
 .new-bar button { font: inherit; font-size: 12px; padding: 1px 8px; cursor: pointer; }
+/* The list, and beside it on wide screens (below on narrow ones) the pending entities. */
+.layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; }
+.main { flex: 1 1 480px; min-width: 0; max-width: 760px; }
+.pending { flex: 0 1 280px; min-width: 220px; position: sticky; top: 12px; border: 1px solid var(--line); border-radius: 4px; }
+.pending summary { padding: 6px 10px; cursor: pointer; font-weight: bold; }
+.pending summary .tag { color: var(--muted); font-size: 12px; font-weight: normal; }
+.pending[open] summary { border-bottom: 1px solid var(--line); }
+.pending .note { margin: 6px 10px; }
+.pending-list { max-height: calc(100vh - 120px); overflow-y: auto; }
+.pending table { max-width: none; }
+.pending td { padding: 3px 8px; }
+.pending td.position { width: 2.5em; }
+@media (max-width: 820px) { .pending { flex-basis: 100%; position: static; } .pending-list { max-height: 60vh; } }
 </style>
 </head>
 <body>
@@ -215,6 +255,8 @@ tr.new td { background: var(--new-bg); }
     <noscript><button><?= esc($text['show']) ?></button></noscript>
 </form>
 <p class="links"><strong><?= esc(sprintf($text[count($rows) === 1 ? 'count_one' : 'count'], count($rows))) ?></strong> · <a href="<?= esc($rankingUrl) ?>"><?= esc($text['ranking']) ?></a><a href="<?= esc($mapUrl) ?>" target="_blank" rel="noopener"><?= esc($text['map']) ?></a></p>
+<div class="layout">
+<div class="main">
 <?php if (!$rows): ?>
 <p class="note"><?= esc($text['empty']) ?></p>
 <?php else: ?>
@@ -225,8 +267,7 @@ tr.new td { background: var(--new-bg); }
 <table>
     <tr><th class="position"><?= esc($text['position']) ?></th><th><?= esc($text['date']) ?></th><th><?= esc($text['entity']) ?></th><th><?= esc($text['callsign']) ?></th><th><?= esc($text['band']) ?></th><th><?= esc($text['mode']) ?></th></tr>
 <?php foreach ($rows as $index => $row): ?>
-<?php $entity = $names[(string)$row['code']] ?? null; ?>
-    <tr data-code="<?= $row['code'] ?>"><td class="position"><?= count($rows) - $index ?></td><td><?= esc($formatDate($row['date'])) ?></td><td class="entity"><?= esc(trim(($entity['flag'] ?? '') . ' ' . ($entity['name'] ?? ('DXCC ' . $row['code'])))) ?><?= isset($deleted[$row['code']]) ? ' *' : '' ?></td><td><a href="https://www.qrz.com/db/<?= str_replace('%2F', '/', rawurlencode($row['call'])) ?>" target="_blank" rel="noopener"><?= esc($row['call']) ?></a></td><td><?= esc(strtolower($row['band'])) ?></td><td><?= esc($row['mode']) ?></td></tr>
+    <tr data-code="<?= $row['code'] ?>"><td class="position"><?= count($rows) - $index ?></td><td><?= esc($formatDate($row['date'])) ?></td><td class="entity"><?= esc($entityName($row['code'])) ?><?= isset($deleted[$row['code']]) ? ' *' : '' ?></td><td><a href="https://www.qrz.com/db/<?= str_replace('%2F', '/', rawurlencode($row['call'])) ?>" target="_blank" rel="noopener"><?= esc($row['call']) ?></a></td><td><?= esc(strtolower($row['band'])) ?></td><td><?= esc($row['mode']) ?></td></tr>
 <?php endforeach; ?>
 </table>
 </div>
@@ -235,6 +276,36 @@ tr.new td { background: var(--new-bg); }
 <p class="note"><?= esc($text['deleted_note']) ?></p>
 <?php endif; ?>
 <p class="note"><?= esc($text['source']) ?></p>
+</div>
+<?php if ($mostWanted): ?>
+<details class="pending" id="pending">
+    <summary><?= esc(sprintf($text[count($pending) === 1 && isset($text['pending_one']) ? 'pending_one' : 'pending'], count($pending))) ?> <span class="tag">· <?= esc($text['pending_tag']) ?></span></summary>
+    <p class="note"><?= sprintf(esc($text['pending_note']), esc($scope), '<a href="https://clublog.org/mostwanted.php" target="_blank" rel="noopener">Club Log Most Wanted</a>') ?></p>
+<?php if (!$pending): ?>
+    <p class="note"><?= esc($text['pending_none']) ?></p>
+<?php else: ?>
+    <div class="pending-list">
+    <table>
+<?php foreach ($pending as $entity): ?>
+        <tr><td class="position"><?= $entity['rank'] ?></td><td class="entity"><?= esc($entityName($entity['code'])) ?></td></tr>
+<?php endforeach; ?>
+    </table>
+    </div>
+<?php endif; ?>
+</details>
+<script>
+// The panel opens as this browser last left it.
+(function () {
+    var panel = document.getElementById('pending');
+    var key = 'qsomap-dxcc-pending-open';
+    try { panel.open = localStorage.getItem(key) === '1'; } catch (e) {}
+    panel.addEventListener('toggle', function () {
+        try { localStorage.setItem(key, panel.open ? '1' : '0'); } catch (e) {}
+    });
+})();
+</script>
+<?php endif; ?>
+</div>
 <?php if (!$filtered && $rows): ?>
 <script>
 // Highlights entities this browser has not marked as seen. The first visit only
