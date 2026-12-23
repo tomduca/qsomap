@@ -67,6 +67,9 @@ status=0
         "$PHP_BIN" "$SCRIPT_DIR/update_dxcc.php" || echo "DXCC list update failed, keeping the current one"
     fi
 
+    # Club Log's DXCC Most Wanted order, for the pending entities of dxcc-list.php.
+    "$PHP_BIN" "$SCRIPT_DIR/update_most_wanted.php" || echo "Most Wanted update failed, keeping the current one"
+
     # Look for a newer QSO Map version on GitHub (shown to the owner as a banner).
     "$PHP_BIN" "$SCRIPT_DIR/check_update.php" || echo "Update check failed, will retry tomorrow"
 } >> "$LOGFILE" 2>&1 || exit 1
