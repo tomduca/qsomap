@@ -43,6 +43,7 @@
         .find(([name, value]) => value === '' && /^(?=.*\d)(?=.*[a-z])[a-z0-9]{3,10}$/i.test(name))?.[0].toUpperCase() || '';
     const stationQuery = stationCall ? '?' + stationCall : '';
     let stationName = stationCall;
+    let qthPosition = null;     // [lat, lon] of the station's grid, set by start()
     // ?proj=az shows the azimuthal map (js/azimuthal.js) instead of Leaflet.
     const azimuthal = new URLSearchParams(location.search).get('proj') === 'az';
     const azimuthalScripts = [
@@ -125,6 +126,15 @@
         return points;
     }
 
+    /** " (1,234 km)": great-circle distance from the QTH to a [lat, lon] position. */
+    function distanceText(position) {
+        const [lat1, lon1, lat2, lon2] = [...qthPosition, ...position].map(degrees => degrees * Math.PI / 180);
+        const h = Math.sin((lat2 - lat1) / 2) ** 2
+            + Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2;
+        const km = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+        return ' (' + Math.round(km).toLocaleString('en-US') + ' km)';
+    }
+
     function formatDate(qso) {
         const date = String(qso.date || '');
         const time = String(qso.time || '').padStart(6, '0');
@@ -152,7 +162,7 @@
         let html = '<div class="popup-title"><a href="' + escapeHtml(qrzUrl(group.call)) + '" target="_blank" rel="noopener"><strong>'
             + escapeHtml(group.call) + '</strong></a>';
         if (first.name) html += ' &nbsp;' + escapeHtml(first.name);
-        html += '</div><div>' + escapeHtml(group.grid);
+        html += '</div><div>' + escapeHtml(group.grid + distanceText(group.position));
         if (first.qth) html += ' &nbsp;' + escapeHtml(first.qth);
         if (first.dxcc) html += '<br>DXCC: ' + escapeHtml(dxccText(first));
         if (first.sig || first.sig_info) html += '<br>' + escapeHtml([first.sig, first.sig_info].filter(Boolean).join(': '));
@@ -289,7 +299,7 @@
     /** Popup of a grid square of a grouped (big) log. */
     function popupForSquare(square) {
         const bands = [...square.bands.entries()].sort((a, b) => b[1] - a[1]);
-        let html = '<div class="popup-title"><strong>' + escapeHtml(square.grid) + '</strong> &nbsp;'
+        let html = '<div class="popup-title"><strong>' + escapeHtml(square.grid) + '</strong>' + escapeHtml(distanceText(square.position)) + ' &nbsp;'
             + escapeHtml(square.total + (square.total === 1 ? ' QSO' : ' QSOs')) + '</div>';
         const entities = [...square.dxcc].map(code => dxccText({ dxcc: code })).filter(Boolean);
         if (entities.length) html += '<div>DXCC: ' + escapeHtml(entities.join(', ')) + '</div>';
@@ -643,7 +653,7 @@
         const cache = await response.json();
 
         const station = cache.station || {};
-        const qthPosition = gridCentre(station.grid);
+        qthPosition = gridCentre(station.grid);
         if (!qthPosition) throw new Error('Invalid QTH grid: set map.my_grid and rebuild the cache');
         stationName = String(station.callsign || stationName);
         document.title = (stationName + ' ' + views[view].name).trim() + ' | QSO Map';
